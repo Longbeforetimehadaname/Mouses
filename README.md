@@ -74,4 +74,4 @@ Vite, React, and TypeScript. `vite-plugin-pwa` makes an installable standalone w
 
 ## Earlier phone UI
 
-`web/` is an earlier phone UI, with its own `package.json`. GitHub Actions in `.github/workflows/pages.yml` builds that folder for GitHub Pages. The phone app is the repository root.
+`web/` is an earlier phone UI, with its own `package.json`. GitHub Actions in `.github/workflows/pages.yml` builds this repository root (`npm run build`, output `dist/`) and publishes it to GitHub Pages at `/Mouses/`. The phone app is the repository root.
