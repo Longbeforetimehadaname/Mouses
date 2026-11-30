@@ -7,6 +7,7 @@ on:
   pull_request:
 
 permissions:
+  actions: read
   contents: read
   pages: write
   id-token: write
@@ -34,6 +35,20 @@ jobs:
       - name: Build
         run: npm run build
 
+      - name: Check dist is the built phone app
+        run: |
+          html="dist/index.html"
+          test -s "$html"
+          grep -F -q 'src="/Mouses/assets/' "$html"
+          if grep -F -q '%BASE_URL%' "$html"; then
+            echo "dist/index.html still contains %BASE_URL%"
+            exit 1
+          fi
+          if grep -F -q '/src/main.tsx' "$html"; then
+            echo "dist/index.html still loads /src/main.tsx"
+            exit 1
+          fi
+
       - name: Setup Pages
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/configure-pages@v5
@@ -44,9 +59,42 @@ jobs:
         with:
           path: dist
 
-  deploy:
+  # Pages is still configured to publish the main branch with Jekyll.
+  # That run deploys the repository root, including the unbuilt index.html,
+  # and it replaces this workflow's dist/ when it finishes later.
+  wait:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Wait for the branch Pages publisher
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha="${{ github.sha }}"
+          repo="${{ github.repository }}"
+          for attempt in $(seq 1 90); do
+            status=$(curl -fsS \
+              -H "Authorization: Bearer ${GH_TOKEN}" \
+              -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/${repo}/actions/runs?head_sha=${sha}&per_page=30" \
+              | jq -r '[.workflow_runs[] | select(.path == "dynamic/pages/pages-build-deployment")][0].status // empty')
+            echo "branch publisher: ${status:-not started}"
+            if [ "$status" = "completed" ]; then
+              exit 0
+            fi
+            if [ -z "$status" ] && [ "$attempt" -ge 12 ]; then
+              echo "No branch publisher for this commit. Publishing dist/."
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "The branch Pages publisher did not finish."
+          exit 1
+
+  deploy:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: wait
     runs-on: ubuntu-latest
     environment:
       name: github-pages
