@@ -8,7 +8,9 @@ import { SongTabs } from "../../web/src/components/SongTabs";
 import "../../web/src/components/player.css";
 import { STEM_IDS } from "../../web/src/types";
 import type { StemId } from "../../web/src/types";
+import { alignLyrics, lyricsToText, parseLyricText } from "../lyrics/align";
 import { chordBeats, lyricWords, type ChordChange, type TimedWord } from "./adapt";
+import { LyricsEditor } from "./LyricsEditor";
 import { audioBufferToWav, silentWav } from "./wav";
 
 export function Player(props: {
@@ -18,15 +20,39 @@ export function Player(props: {
   bpm: number;
   lyrics: TimedWord[];
   chords: ChordChange[];
+  /** Tracked beat times; missing on older songs. */
+  beatTimes?: number[];
+  /** What Whisper heard; missing on older songs (then lyrics is what it heard). */
+  heardLyrics?: TimedWord[];
+  /** Lyric text the user supplied, if any. */
+  lyricText?: string;
+  /** Save new shown lyrics; no text means back to automatic. */
+  onSaveLyrics?: (lyrics: TimedWord[], lyricText: string | undefined) => Promise<void>;
   onBack: () => void;
 }): JSX.Element {
-  const { title, stems, durationSec, bpm, lyrics, chords, onBack } = props;
+  const { title, stems, durationSec, bpm, lyrics, chords, beatTimes, heardLyrics, lyricText, onSaveLyrics, onBack } = props;
+  const [editing, setEditing] = useState(false);
   const [tab, setTab] = useState<"mixer" | "lyrics" | "chords">("mixer");
   const [time, setTime] = useState(0);
   const [engine, setEngine] = useState<StemEngine | null>(null);
   const [error, setError] = useState<string | null>(null);
   const words = useMemo(() => lyricWords(lyrics), [lyrics]);
-  const beats = useMemo(() => chordBeats(chords, durationSec, bpm), [chords, durationSec, bpm]);
+  const beats = useMemo(() => chordBeats(chords, durationSec, bpm, beatTimes), [chords, durationSec, bpm, beatTimes]);
+  const heard = heardLyrics ?? (lyricText ? [] : lyrics);
+
+  async function saveText(text: string) {
+    if (!onSaveLyrics) return;
+    const lines = parseLyricText(text);
+    if (lines.length === 0) throw new Error("There are no words in that text.");
+    await onSaveLyrics(alignLyrics(lines, heard, durationSec), text);
+    setEditing(false);
+  }
+
+  async function revert() {
+    if (!onSaveLyrics || !heardLyrics) return;
+    await onSaveLyrics(heardLyrics, undefined);
+    setEditing(false);
+  }
 
   useEffect(() => {
     const urls = urlsFor(stems, durationSec);
@@ -61,6 +87,14 @@ export function Player(props: {
         <h1 className="player-title">{title}</h1>
       </header>
       <SongTabs tab={tab} onChange={setTab} />
+      {tab === "lyrics" && onSaveLyrics && !editing ? (
+        <div className="lyric-tools">
+          <p>{lyricText ? "Your lyrics, timed to the singing." : "Heard automatically; some words may be wrong."}</p>
+          <button type="button" className="lyric-button" onClick={() => setEditing(true)}>
+            {lyricText ? "Edit lyrics" : "Fix lyrics"}
+          </button>
+        </div>
+      ) : null}
       <div className="player-body">
         {error ? <p className="player-status">{error}</p> : null}
         {tab === "mixer" ? (
@@ -72,7 +106,18 @@ export function Player(props: {
         ) : null}
         {tab === "lyrics" ? (
           <div role="tabpanel" aria-labelledby="song-tab-lyrics">
-            <LyricsView words={words} time={time} />
+            {editing ? (
+              <LyricsEditor
+                title={title}
+                initialText={lyricText ?? lyricsToText(lyrics)}
+                canRevert={Boolean(lyricText && heardLyrics)}
+                onSave={saveText}
+                onRevert={revert}
+                onClose={() => setEditing(false)}
+              />
+            ) : (
+              <LyricsView words={words} time={time} onSeek={engine ? (seconds) => engine.seek(seconds) : undefined} />
+            )}
           </div>
         ) : null}
         {tab === "chords" ? (

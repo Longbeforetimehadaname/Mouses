@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { SplitResult } from "./contract";
 import { SyncPanel } from "./drive/SyncPanel";
-import { deleteSong, listSongs, loadPlayable, saveSplitSong } from "./library/db";
+import { deleteSong, listSongs, loadPlayable, replaceSongLyrics, saveSplitSong } from "./library/db";
 import { errorText, progressPercent, titleFromFilename } from "./library/format";
 import { LibraryHome } from "./library/LibraryHome";
 import type { SongMeta } from "./library/types";
@@ -107,6 +107,19 @@ export function App() {
     }
   }
 
+  async function saveLyrics(id: string, lyrics: SplitResult["lyrics"], lyricText: string | undefined) {
+    const meta = await replaceSongLyrics(id, lyrics, lyricText);
+    setActive((current) => {
+      if (!current || current.meta.id !== id) return current;
+      const result: SplitResult = { ...current.result, lyrics: meta.lyrics };
+      if (meta.heardLyrics) result.heardLyrics = meta.heardLyrics;
+      if (meta.lyricText) result.lyricText = meta.lyricText;
+      else delete result.lyricText;
+      return { meta, result };
+    });
+    await refresh();
+  }
+
   async function removeSong(id: string) {
     try {
       await deleteSong(id);
@@ -127,6 +140,10 @@ export function App() {
           bpm={active.result.bpm}
           lyrics={active.result.lyrics}
           chords={active.result.chords}
+          {...(active.result.beatTimes ? { beatTimes: active.result.beatTimes } : {})}
+          {...(active.result.heardLyrics ? { heardLyrics: active.result.heardLyrics } : {})}
+          {...(active.result.lyricText ? { lyricText: active.result.lyricText } : {})}
+          onSaveLyrics={(lyrics, lyricText) => saveLyrics(active.meta.id, lyrics, lyricText)}
           onBack={() => setActive(null)}
         />
       </div>
