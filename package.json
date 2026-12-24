@@ -7,7 +7,8 @@
   "scripts": {
     "dev": "node scripts/with-stubs.mjs vite --host 0.0.0.0 --port 5173",
     "build": "node scripts/with-stubs.mjs --build",
-    "preview": "vite preview --host 0.0.0.0 --port 4173"
+    "preview": "vite preview --host 0.0.0.0 --port 4173",
+    "test": "node --test tests/*.test.ts"
   },
   "dependencies": {
     "@huggingface/transformers": "4.3.2",
