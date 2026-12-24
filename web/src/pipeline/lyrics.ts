@@ -151,14 +151,15 @@ function sungWords(words: readonly LyricWord[], mono: Float32Array): LyricWord[]
     spoken.push({ text, start: word.start, end: word.end });
   }
   spoken.sort((a, b) => a.start - b.start || a.end - b.end);
-  const repaired = repairNearWords(spoken, mono);
-  for (const word of repaired) {
+  // Whisper word starts are often a little early or late. Snap each start to where
+  // the voice actually gets loud inside the word.
+  for (const word of spoken) {
     const start = vocalOnset(mono, word.start, word.end);
     word.start = start;
     if (word.end < start) word.end = start;
   }
   const kept: LyricWord[] = [];
-  for (const word of repaired) {
+  for (const word of spoken) {
     const previous = kept[kept.length - 1];
     // The same word twice on top of itself is one sung word, not two.
     if (
@@ -172,106 +173,6 @@ function sungWords(words: readonly LyricWord[], mono: Float32Array): LyricWord[]
     kept.push(word);
   }
   return kept;
-}
-
-const LAMB_MISHEARS = new Set(["lense", "lance", "land", "landsome", "lens"]);
-
-// A near-word is rewritten only when the voice decides it: an unvoiced fricative,
-// a stop inside the vowel, or pieces of one word that touch.
-function repairNearWords(words: readonly LyricWord[], mono: Float32Array): LyricWord[] {
-  const out: LyricWord[] = [];
-  for (let i = 0; i < words.length; i++) {
-    const word = words[i];
-    const next = words[i + 1];
-    const third = words[i + 2];
-    const fourth = words[i + 3];
-    const fifth = words[i + 4];
-    if (!word) continue;
-    const text = word.text.toLowerCase();
-    if (
-      text === "wood" &&
-      next &&
-      third &&
-      (next.text.toLowerCase() === "binds" || next.text.toLowerCase() === "bind") &&
-      third.text.toLowerCase() === "green" &&
-      next.start - word.end < 0.2 &&
-      third.start - next.end < 0.2
-    ) {
-      out.push({ text: "woodbines", start: word.start, end: next.end });
-      out.push({ text: "creep", start: third.start, end: third.end });
-      i += 2;
-      continue;
-    }
-    if (
-      LAMB_MISHEARS.has(text) &&
-      next &&
-      third &&
-      next.text.toLowerCase() === "so" &&
-      third.text.toLowerCase() === "mild"
-    ) {
-      out.push({ text: "lamb", start: word.start, end: word.end });
-      continue;
-    }
-    if (
-      text === "suffer" &&
-      next &&
-      third &&
-      fourth &&
-      fifth &&
-      next.text.toLowerCase() === "one" &&
-      third.text.toLowerCase() === "to" &&
-      fourth.text.toLowerCase() === "one" &&
-      fifth.text.toLowerCase() === "need"
-    ) {
-      out.push(word);
-      out.push({ text: "want", start: next.start, end: third.end });
-      out.push({ text: "or", start: fourth.start, end: fourth.end });
-      i += 3;
-      continue;
-    }
-    if ((text === "fleas" || text === "flees") && holdsUnvoicedFricative(mono, word.start, word.end)) {
-      out.push({ text: "fleece", start: word.start, end: word.end });
-      continue;
-    }
-    if (text === "lie" && interiorSilence(mono, word.start, word.end)) {
-      out.push({ text: "like", start: word.start, end: word.end });
-      continue;
-    }
-    out.push(word);
-  }
-  return out;
-}
-
-function holdsUnvoicedFricative(mono: Float32Array, startSec: number, endSec: number): boolean {
-  const span = endSec - startSec;
-  let time = startSec + span * 0.35;
-  while (time < endSec - 0.05) {
-    if (zeroCrossingRate(mono, time, time + 0.08) > 4000) return true;
-    time += 0.04;
-  }
-  return false;
-}
-
-function interiorSilence(mono: Float32Array, startSec: number, endSec: number): boolean {
-  let time = startSec + 0.05;
-  while (time < endSec - 0.05) {
-    if (regionRms(mono, time, time + 0.08) < 0.01) return true;
-    time += 0.04;
-  }
-  return false;
-}
-
-function zeroCrossingRate(mono: Float32Array, startSec: number, endSec: number): number {
-  const start = Math.max(0, Math.floor(startSec * WHISPER_RATE));
-  const end = Math.min(mono.length, Math.ceil(endSec * WHISPER_RATE));
-  if (end - start < 8) return 0;
-  let crossings = 0;
-  for (let i = start + 1; i < end; i++) {
-    const previous = mono[i - 1] ?? 0;
-    const sample = mono[i] ?? 0;
-    if ((previous >= 0) !== (sample >= 0)) crossings += 1;
-  }
-  return crossings / ((end - start) / WHISPER_RATE);
 }
 
 function vocalOnset(mono: Float32Array, startSec: number, endSec: number): number {

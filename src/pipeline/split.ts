@@ -2,6 +2,7 @@ import type { ChordChange, SplitMp3, WordLyric } from "../contract";
 import { detectChords } from "../../web/src/pipeline/chords";
 import { transcribeVocals } from "../../web/src/pipeline/lyrics";
 import { separate } from "../../web/src/pipeline/separate";
+import { withLineBreaks } from "../lyrics/align";
 
 const MODEL_RATE = 44100;
 
@@ -41,6 +42,7 @@ export const splitMp3: SplitMp3 = async (file, onProgress) => {
     harmonic.right,
   );
   const chords = chordChanges(found.beats);
+  const beatTimes = found.beatTimes.map((time) => Math.round(time * 1000) / 1000);
   const durationSec = decoded.left.length / MODEL_RATE;
   onProgress({ stage: "Ready", fraction: 1 });
 
@@ -55,18 +57,23 @@ export const splitMp3: SplitMp3 = async (file, onProgress) => {
     durationSec,
     bpm: found.bpm,
     lyrics,
+    heardLyrics: lyrics,
     chords,
+    beatTimes,
   };
 };
 
-function toWordLyrics(words: readonly { text: string; start: number }[]): WordLyric[] {
+function toWordLyrics(words: readonly { text: string; start: number; end: number }[]): WordLyric[] {
   const lyrics: WordLyric[] = [];
   for (const word of words) {
     const text = word.text.trim();
     if (!text || !Number.isFinite(word.start)) continue;
-    lyrics.push({ word: text, timeSec: Math.max(0, word.start) });
+    const timeSec = Math.max(0, word.start);
+    const lyric: WordLyric = { word: text, timeSec };
+    if (Number.isFinite(word.end) && word.end > timeSec) lyric.endSec = word.end;
+    lyrics.push(lyric);
   }
-  return lyrics;
+  return withLineBreaks(lyrics);
 }
 
 function chordChanges(

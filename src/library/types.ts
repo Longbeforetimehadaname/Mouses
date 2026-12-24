@@ -17,6 +17,12 @@ export type SongMeta = {
   bpm: number;
   lyrics: WordLyric[];
   chords: ChordChange[];
+  /** Tracked beat times (see SplitResult.beatTimes). Missing on older songs. */
+  beatTimes?: number[];
+  /** What Whisper heard. Missing on older songs, where lyrics is what Whisper heard. */
+  heardLyrics?: WordLyric[];
+  /** Lyric text the user supplied; missing while the lyrics are automatic. */
+  lyricText?: string;
   originalType: string;
   driveFileId?: string;
 };

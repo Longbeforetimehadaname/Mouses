@@ -32,6 +32,9 @@ type SongHeader = {
   bpm: number;
   lyrics: WordLyric[];
   chords: ChordChange[];
+  beatTimes?: number[];
+  heardLyrics?: WordLyric[];
+  lyricText?: string;
   originalType: string;
   parts: SongPart[];
 };
@@ -75,6 +78,9 @@ export function encodeSongFile(meta: SongMeta, audio: SongAudio): Blob {
     originalType: meta.originalType,
     parts,
   };
+  if (meta.beatTimes) header.beatTimes = meta.beatTimes;
+  if (meta.heardLyrics) header.heardLyrics = meta.heardLyrics;
+  if (meta.lyricText) header.lyricText = meta.lyricText;
   const headerBytes = textEncoder.encode(JSON.stringify(header));
   const prefix = new Uint8Array(HEADER_BYTES);
   prefix.set(MAGIC);
@@ -147,6 +153,9 @@ export function decodeSongFile(buffer: ArrayBuffer): { meta: SongMeta; audio: So
       lyrics: header.lyrics,
       chords: header.chords,
       originalType: header.originalType,
+      ...(header.beatTimes ? { beatTimes: header.beatTimes } : {}),
+      ...(header.heardLyrics ? { heardLyrics: header.heardLyrics } : {}),
+      ...(header.lyricText ? { lyricText: header.lyricText } : {}),
     },
     audio: { id: header.id, original, stems },
   };
@@ -193,7 +202,16 @@ function parseHeader(value: unknown): SongHeader {
     chords: readChords(record.chords),
     originalType: readString(record.originalType, "Audio type"),
     parts: partsValue.map((part) => parsePart(part)),
+    // Optional: files written before these fields existed leave them out.
+    ...(record.beatTimes !== undefined ? { beatTimes: readBeatTimes(record.beatTimes) } : {}),
+    ...(record.heardLyrics !== undefined ? { heardLyrics: readLyrics(record.heardLyrics) } : {}),
+    ...(typeof record.lyricText === "string" ? { lyricText: record.lyricText } : {}),
   };
+}
+
+function readBeatTimes(value: unknown): number[] {
+  if (!Array.isArray(value)) throw new Error("Song file beats are invalid.");
+  return value.map((entry) => readFinite(entry, "Beat time"));
 }
 
 function parsePart(value: unknown): SongPart {
@@ -218,7 +236,10 @@ function readLyrics(value: unknown): WordLyric[] {
     const record = asRecord(entry, "Lyric");
     const timeSec = readFinite(record.timeSec, "Lyric time");
     const word = readString(record.word, "Lyric word");
-    return { timeSec, word };
+    const lyric: WordLyric = { timeSec, word };
+    if (typeof record.endSec === "number" && Number.isFinite(record.endSec)) lyric.endSec = record.endSec;
+    if (record.lineStart === true) lyric.lineStart = true;
+    return lyric;
   });
 }
 

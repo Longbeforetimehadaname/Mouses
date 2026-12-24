@@ -1,5 +1,5 @@
 import { openDB, type DBSchema, type IDBPDatabase } from "idb";
-import type { SplitResult } from "../contract";
+import type { SplitResult, WordLyric } from "../contract";
 import { captureStems, restoreStems } from "./audio";
 import type { SongAudio, SongMeta, Tombstone } from "./types";
 
@@ -85,6 +85,38 @@ export async function clearTombstone(id: string): Promise<void> {
   await db.delete("tombstones", id);
 }
 
+/**
+ * Replace one song's shown lyrics. What Whisper heard is kept (on songs saved before
+ * heardLyrics existed, the current lyrics are what Whisper heard), so the text can
+ * be re-timed or dropped later without transcribing again. Pass no lyricText to go
+ * back to the automatic lyrics. Audio and stems are left alone.
+ */
+export async function replaceSongLyrics(
+  id: string,
+  lyrics: WordLyric[],
+  lyricText: string | undefined,
+): Promise<SongMeta> {
+  const db = await database();
+  const tx = db.transaction("songs", "readwrite");
+  const store = tx.objectStore("songs");
+  const meta = await store.get(id);
+  if (!meta) {
+    await tx.done;
+    throw new Error("That song is no longer on this phone.");
+  }
+  const next: SongMeta = {
+    ...meta,
+    heardLyrics: meta.heardLyrics ?? meta.lyrics,
+    lyrics: lyrics.map((entry) => ({ ...entry })),
+    updatedAt: Date.now(),
+  };
+  if (lyricText && lyricText.trim()) next.lyricText = lyricText;
+  else delete next.lyricText;
+  store.put(next);
+  await tx.done;
+  return next;
+}
+
 export async function setDriveFileId(id: string, driveFileId: string): Promise<void> {
   const db = await database();
   const tx = db.transaction("songs", "readwrite");
@@ -111,6 +143,9 @@ export async function saveSplitSong(input: {
     bpm: input.result.bpm,
     lyrics: input.result.lyrics,
     chords: input.result.chords,
+    ...(input.result.beatTimes ? { beatTimes: input.result.beatTimes } : {}),
+    ...(input.result.heardLyrics ? { heardLyrics: input.result.heardLyrics } : {}),
+    ...(input.result.lyricText ? { lyricText: input.result.lyricText } : {}),
     originalType: input.originalType || "audio/mpeg",
   };
   const audio: SongAudio = {
@@ -136,6 +171,9 @@ export async function loadPlayable(
       bpm: row.meta.bpm,
       lyrics: row.meta.lyrics,
       chords: row.meta.chords,
+      ...(row.meta.beatTimes ? { beatTimes: row.meta.beatTimes } : {}),
+      ...(row.meta.heardLyrics ? { heardLyrics: row.meta.heardLyrics } : {}),
+      ...(row.meta.lyricText ? { lyricText: row.meta.lyricText } : {}),
     },
   };
 }
